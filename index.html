@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Day Calendar</title>
+<link rel="stylesheet" href="style.css">
+<style>
+body { font-family:"Helvetica Neue",Arial,sans-serif; margin:0; padding:1rem; display:flex; justify-content:center; transition:all .3s; }
+body.dark { background:#121212; color:#ddd; }
+body.light { background:#f4f4f4; color:#222; }
+
+.calendar { border-radius:1rem; padding:1rem; width:700px; max-width:100%; position:relative; transition:all .3s; }
+body.dark .calendar { background:#1e1e1e; color:#ddd; }
+body.light .calendar { background:#fff; color:#222; }
+
+.header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; margin-bottom:1rem; }
+#datetime { font-weight:500; font-size:1.2rem; text-align:center; flex:1 1 100%; margin-bottom:0.8rem; }
+#settings-cog { font-size:1.4rem; cursor:pointer; user-select:none; }
+
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+.hour { border:1px solid #444; border-radius:10px; background:#2a2a2a; display:flex; flex-direction:column; transition:all .3s; overflow:hidden; }
+body.light .hour { background:#eee; border:1px solid #ccc; }
+.hour.active { background:#333; box-shadow:0 0 0 2px rgba(255,255,255,0.05); }
+body.light .hour.active { background:#ddd; box-shadow:0 0 0 2px rgba(0,0,0,0.1); }
+
+.top-row { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:4px 6px 0 6px; }
+.label { font-weight:600; font-size:0.9rem; color:#aaa; white-space:nowrap; flex-shrink:0; }
+body.light .label { color:#555; }
+
+.title {
+  font-weight:600; font-size:0.85rem; color:#ddd; flex-grow:1; text-align:center;
+  overflow:hidden; text-overflow:ellipsis; word-wrap:break-word; padding:4px 8px; border-radius:6px;
+  transition:all .2s; display:block; max-height:2.8em; line-height:1.4em; white-space:pre-wrap; box-sizing:border-box;
+}
+.title.editing { outline:3px solid gray; outline-offset:2px; background-color:rgba(128,128,128,0.1); max-height:2.8em; overflow-y:auto; }
+
+.content { list-style-type:disc; margin:5px 0 8px 0; padding-left:22px; background:transparent; border-radius:6px; outline:none; overflow-y:auto; overflow-x:hidden; word-wrap:break-word; min-height:70px; max-height:calc(1.4em*5); scroll-behavior:smooth; }
+body.light .content { color:#222; }
+.content li { margin:0; line-height:1.4em; }
+.content::-webkit-scrollbar { width:6px; }
+.content::-webkit-scrollbar-thumb { background:#666; border-radius:3px; }
+body.light .content::-webkit-scrollbar-thumb { background:#aaa; }
+
+#settings-popup { display:none; position:absolute; top:50px; left:50px; width:200px; border-radius:10px; background:#2a2a2a; box-shadow:0 2px 8px rgba(0,0,0,0.4); z-index:100; overflow:hidden; }
+body.light #settings-popup { background:#f0f0f0; box-shadow:0 2px 8px rgba(0,0,0,0.1); }
+
+#popup-header { font-weight:600; text-align:center; background:#222; padding:6px; border-bottom:1px solid #444; cursor:grab; user-select:none; transition:background .2s; }
+#popup-header.dragging { background:#111; }
+body.light #popup-header { background:#ddd; border-bottom:1px solid #ccc; }
+body.light #popup-header.dragging { background:#bbb; }
+
+.popup-content { display:flex; flex-direction:column; gap:8px; padding:8px; }
+.switch { position:relative; display:inline-block; width:50px; height:24px; user-select:none; }
+.switch input { opacity:0; width:0; height:0; }
+.slider { position:absolute; cursor:pointer; top:0; left:0; right:0; bottom:0; background:#777; border-radius:24px; display:flex; justify-content:space-between; align-items:center; padding:0 4px; transition:.3s; }
+body.light .slider { background:#ccc; }
+.slider .icon { font-size:14px; pointer-events:none; user-select:none; }
+.slider:before { content:""; position:absolute; height:20px; width:20px; left:2px; bottom:2px; background:white; border-radius:50%; transition:.3s; }
+.switch input:checked + .slider:before { transform:translateX(26px); }
+</style>
+</head>
+<body class="dark">
+<div class="calendar">
+  <div class="header">
+    <h1 id="datetime"></h1>
+    <div id="settings-cog">⚙️</div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div id="settings-popup">
+    <div id="popup-header">Settings</div>
+    <div class="popup-content">
+      <div class="setting-row">
+        <span>Dark Mode</span>
+        <label class="switch">
+          <input type="checkbox" id="toggle-dark-mode" checked>
+          <span class="slider">
+            <span class="icon sun">☀️</span>
+            <span class="icon moon">🌙</span>
+          </span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Elements
+const datetimeEl = document.getElementById("datetime");
+const grid = document.getElementById("grid");
+const settingsCog = document.getElementById("settings-cog");
+const settingsPopup = document.getElementById("settings-popup");
+const toggleDarkMode = document.getElementById("toggle-dark-mode");
+
+// Date/time
+function updateDateTime(){
+  const now = new Date();
+  const dateStr = now.toLocaleDateString(undefined,{weekday:"short",year:"numeric",month:"short",day:"numeric"});
+  const timeStr = now.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
+  datetimeEl.textContent = `${dateStr} • ${timeStr}`;
+}
+updateDateTime();
+setInterval(updateDateTime,1000);
+
+// Hour boxes
+const currentHour = new Date().getHours();
+for(let i=0;i<24;i++){
+  const box=document.createElement('div');
+  box.classList.add('hour');
+  const hour24=(6+i)%24;
+  const label= hour24===currentHour ? new Date().toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}) :
+    hour24<12?(hour24===0?"12 AM":hour24+" AM"):(hour24===12?"12 PM":(hour24-12)+" PM");
+
+  box.innerHTML=`
+    <div class="top-row">
+      <div class="label">${label}</div>
+      <div class="title" contenteditable="false"></div>
+    </div>
+    <ul class="content" contenteditable="true"><li><br></li></ul>
+  `;
+
+  const content=box.querySelector('.content');
+  const title=box.querySelector('.title');
+
+  box.addEventListener('click',e=>{
+    if(!e.target.classList.contains('title')){
+      document.querySelectorAll('.hour').forEach(b=>b.classList.remove('active'));
+      box.classList.add('active');
+      content.focus();
+    }
+  });
+
+  box.addEventListener('dblclick', e => {
+    title.contentEditable = true;
+    title.focus();
+  });
+
+  title.addEventListener('focus',()=>title.classList.add('editing'));
+  title.addEventListener('blur', ()=>{
+    title.classList.remove('editing');
+    title.contentEditable = false;
+  });
+
+  content.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();document.execCommand("insertHTML",false,'<li></li>');}
+  });
+
+  grid.appendChild(box);
+};
+
+document.addEventListener('click',e=>{
+  if(!e.target.closest('.hour') && !e.target.closest('#settings-popup') && !e.target.closest('#settings-cog')){
+    document.querySelectorAll('.hour').forEach(b=>b.classList.remove('active'));
+  }
+});
+
+// Settings toggle
+settingsCog.addEventListener('click',()=>{settingsPopup.style.display=settingsPopup.style.display==='block'?'none':'block';});
+
+// Settings drag using pointer events
+const popupHeader = document.getElementById('popup-header');
+let isDragging = false;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+// Ensure inline position
+settingsPopup.style.left = settingsPopup.offsetLeft + "px";
+settingsPopup.style.top = settingsPopup.offsetTop + "px";
+
+function startDrag(e){
+  isDragging = true;
+  const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+  const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+  dragOffsetX = clientX - parseFloat(settingsPopup.style.left);
+  dragOffsetY = clientY - parseFloat(settingsPopup.style.top);
+  popupHeader.classList.add('dragging');
+  document.body.style.userSelect='none';
+}
+
+function dragMove(e){
+  if(!isDragging) return;
+  const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+  const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+  settingsPopup.style.left = (clientX - dragOffsetX) + "px";
+  settingsPopup.style.top = (clientY - dragOffsetY) + "px";
+}
+
+function stopDrag(){
+  isDragging=false;
+  popupHeader.classList.remove('dragging');
+  document.body.style.userSelect='auto';
+}
+
+popupHeader.addEventListener('pointerdown', startDrag);
+document.addEventListener('pointermove', dragMove);
+document.addEventListener('pointerup', stopDrag);
+
+// Dark mode toggle
+toggleDarkMode.addEventListener('change',e=>{
+  if(e.target.checked){document.body.classList.add('dark');document.body.classList.remove('light');}
+  else{document.body.classList.add('light');document.body.classList.remove('dark');}
+});
+</script>
+</body>
+</html>
